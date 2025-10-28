@@ -32,15 +32,6 @@
         button:disabled { background: #aaa; cursor: not-allowed; }
         #results { margin-top: 2em; }
         #status { font-family: monospace; font-size: 1.1em; color: #555; }
-        #result-json {
-            background: #222;
-            color: #32cd32;
-            padding: 1em;
-            border-radius: 4px;
-            overflow-x: auto;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-        }
         #ocr-text {
             background: #f4f4f4;
             color: #444;
@@ -51,6 +42,67 @@
             white-space: pre-wrap; /* Keep line breaks */
             word-wrap: break-word;
         }
+        
+        /* --- START: NEW STYLES --- */
+        #result-json {
+            display: none; /* We hide the old JSON block */
+        }
+        #evaluation-output {
+            margin-top: 2em;
+            border-top: 2px solid #eee;
+            padding-top: 1.5em;
+        }
+        .result-grid {
+            display: flex;
+            align-items: flex-start;
+            gap: 2em;
+            margin-top: 1.5em;
+        }
+        .grade-badge {
+            flex-shrink: 0;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            background: #28a745; /* Green for success */
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2em;
+            text-align: center;
+        }
+        .grade-badge span {
+            font-size: 0.8em;
+            font-weight: 300;
+        }
+        .grade-badge strong {
+            font-size: 2.5em;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .result-details {
+            flex-grow: 1;
+        }
+        .result-card {
+            background: #f9f9f9;
+            border: 1px solid #e9e9e9;
+            border-radius: 6px;
+            padding: 1.5em;
+            margin-bottom: 1em;
+        }
+        .result-card.justification {
+            background: #fff8e1; /* Light yellow for justification */
+            border-color: #ffecb3;
+            color: #665c32;
+        }
+        .result-card p {
+            margin: 0.5em 0 0 0;
+            font-family: monospace;
+            line-height: 1.6;
+        }
+        /* --- END: NEW STYLES --- */
+
     </style>
 </head>
 <body>
@@ -86,8 +138,27 @@
 
             <h4 id="ocr-heading" style="display:none;">Extracted Text (from OCR):</h4>
             <pre id="ocr-text"></pre>
-            <pre id="result-json"></pre>
-        </div>
+
+            <div id="evaluation-output" style="display:none;">
+                <h3>Evaluation Result</h3>
+                <div class="result-grid">
+                    <div class="grade-badge">
+                        <span>Grade</span>
+                        <strong id="final-grade">0</strong>
+                    </div>
+                    <div class="result-details">
+                        <div class="result-card">
+                            <strong>Feedback for Student:</strong>
+                            <p id="feedback-text"></p>
+                        </div>
+                        <div class="result-card justification">
+                            <strong>Grading Justification:</strong>
+                            <p id="justification-text"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            </div>
     </div>
 
     <script>
@@ -101,11 +172,17 @@
         const statusHeading = document.getElementById('status-heading');
         const statusDiv = document.getElementById('status');
         
-        // <-- FIX: YOU WERE MISSING THESE TWO LINES -->
         const ocrHeading = document.getElementById('ocr-heading');
         const ocrText = document.getElementById('ocr-text');
         
-        const resultJson = document.getElementById('result-json');
+        // const resultJson = document.getElementById('result-json'); // We don't need this anymore
+
+        // --- START: NEW ELEMENT REFERENCES ---
+        const evaluationOutput = document.getElementById('evaluation-output');
+        const finalGradeEl = document.getElementById('final-grade');
+        const feedbackTextEl = document.getElementById('feedback-text');
+        const justificationTextEl = document.getElementById('justification-text');
+        // --- END: NEW ELEMENT REFERENCES ---
 
         // This is the API endpoint from your orchestrator_service/main.py
         const API_URL = 'http://localhost:8000'; // Port is from docker-compose.yml
@@ -132,10 +209,13 @@
             statusHeading.style.display = 'block';
             statusDiv.innerText = "1. Uploading and converting image...";
             
-            // These lines are correct, but would have failed without the variables above
+            // --- START: HIDE ALL RESULT ELEMENTS ---
             ocrHeading.style.display = 'none';
             ocrText.innerText = "";
-            resultJson.innerText = "";
+            evaluationOutput.style.display = 'none'; // Hide new card
+            // resultJson.innerText = ""; // Not needed
+            // --- END: HIDE ALL RESULT ELEMENTS ---
+
 
             try {
                 // 3. Convert image to Base64 (which the API needs)
@@ -192,15 +272,32 @@
 
                         statusDiv.innerText = `Evaluation Finished! Status: ${jobStatus}`;
 
-                        // This block is also correct and will now work
+                        // Display OCR text
                         const ocrResult = data.extracted_text;
                         if (ocrResult) {
                             ocrHeading.style.display = 'block';
                             ocrText.innerText = ocrResult; // Display the OCR text
                         }
 
-                        // 'data.result' is just the final OPA decision
-                        resultJson.innerText = JSON.stringify(data.result, null, 2); 
+                        // --- START: NEW DISPLAY LOGIC ---
+                        // 'data.result' is the final OPA decision
+                        const result = data.result;
+                        if (result) {
+                            finalGradeEl.innerText = result.final_grade;
+                            feedbackTextEl.innerText = result.feedback;
+                            justificationTextEl.innerText = result.justification;
+                            
+                            // Also change badge color if grade is 0 or review
+                            const gradeBadge = document.querySelector('.grade-badge');
+                            if (jobStatus === "MANUAL_REVIEW" || result.final_grade === 0) {
+                                gradeBadge.style.background = "#ffc107"; // Yellow/Orange
+                            } else {
+                                gradeBadge.style.background = "#28a745"; // Green
+                            }
+
+                            evaluationOutput.style.display = 'block'; // Show the new card!
+                        }
+                        // --- END: NEW DISPLAY LOGIC ---
                         
                         evalButton.disabled = false;
                         evalButton.innerText = "Evaluate";
